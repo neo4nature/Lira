@@ -1,0 +1,72 @@
+{
+    "nazwa": "Lira",
+    "plansza": "plansze/Lira-twarz-referencja-v2.png",
+    "katalog_warstw": "warstwy-lira",
+    "siatka": {
+        "XS": [[2,479],[485,962],[968,1445]],
+        "YS": [[1,360],[363,722],[725,1084]]
+    },
+    "koryguj_fazowo": {
+        "y_od": 60, "y_do": 300,
+        "x_od": 120, "x_do": 360
+    },
+    "maski": {
+        "twarz": {"cx": 241, "cy": 188, "rx": 82, "ry": 112, "rozmycie": 10},
+        "gora":  {"cx": 241, "cy": 140, "rx": 78, "ry": 40,  "rozmycie": 8},
+        "usta":  {"cx": 241, "cy": 245, "rx": 24, "ry": 28,  "rozmycie": 5}
+    },
+    "pola": {
+        "1": "spokój",
+        "2": "ciepły uśmiech",
+        "3": "brew",
+        "4": "zaduma",
+        "5": "zdziwienie",
+        "6": "troska",
+        "7": "mrugnięcie",
+        "8": "eh",
+        "9": "ah"
+    },
+    "miny": {
+        "spokój": 1, "ciepły uśmiech": 2, "brew": 3,
+        "zaduma": 4, "zdziwienie": 5, "troska": 6,
+        "oczko": 10, "języczek": 11, "buziak": 12, "brew łagodna": 13
+    },
+    "emotki": {
+        ";>": 13, "🙂": 2, "😊": 2, ":)": 2,
+        "🤔": 4, "😮": 5, "😟": 6, "😢": 6,
+        "{brew}": 3,
+        ";)": 10, "😉": 10, ";p": 11, ";P": 11, "😛": 11, ":*": 12, "😘": 12
+    },
+    "pola_bez_ust": [11, 12],
+    "gest_trwa_s": {"10": 1.5, "11": 2.0, "12": 1.0},
+    "unies_px": {"12": 7},
+    "gesty": {"plansza": "plansze/Lira-gesty-v1.png", "kolumny": 2, "wiersze": 2, "pierwsze_pole": 10},
+    "szary_klucz": {"jasnosc_od": 70, "ochrona_rx": 1.0, "ochrona_ry": 1.0, "do_y": 359},
+    "pola_usmiech": [2],
+    "usmiech_usta_rx_skala": 0.8,
+    "usmiech_usta_ry_skala": 0.6,
+    "usmiech_otwarcie_mnoznik": 0.55,
+    "powrot_do_spokoju_s": {"3": 12, "13": 12, "10": 2, "11": 3, "12": 3},
+    "gesty_w_ciszy": [2, 4],
+    "pole_mrug": 7,
+    "pole_eh": 8,
+    "pole_ah": 9,
+    "pole_zaduma": 4,
+    "brew_max_waga": 1.0,
+    "brew_gora_skala_rx": 1.15,
+    "brew_gora_skala_ry": 1.3,
+    "brew_gora_rozmycie": 4,
+    "przechyl_zaduma": 3.0,
+    "srodek_obrotu": [241, 333],
+    "kolor_tla_pusty": [120, 119, 119],
+    "pozycja_okna": [520, 0],
+    "glos": {
+        "edge_tts_voice_pl": "LIRA_TTS_VOICE_PL",
+        "edge_tts_pitch": "LIRA_TTS_PITCH",
+        "edge_tts_rate": "LIRA_TTS_RATE",
+        "domyslny_voice": "pl-PL-ZofiaNeural",
+        "domyslny_pitch": "+0Hz",
+        "domyslny_rate": "+5%"
+    },
+    "kolejka": "~/.cache/lira_twarz/kolejka"
+}

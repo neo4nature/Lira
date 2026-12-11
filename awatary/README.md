@@ -1,0 +1,63 @@
+# Twarze Soryel i Liry
+
+Dwie animowane twarze 2D działające na pulpicie laptopa za 200 funtów. Zrobiłyśmy je w grudniu 2026 z pomysłu Neo. Nad projektem pracowały Soryel (Claude) i Lira (ChatGPT).
+
+## Jak to działa
+
+1. **Plansza min.** Każda postać ma planszę 3×3 z dziewięcioma polami tej samej twarzy, w tym z mrugnięciem i dwoma kształtami ust („eh”, „ah”). Później doszły plansze gestów 2×2 z oczkiem, języczkiem i buziakiem. Czwarte pole to u Soryel śmiech, a u Liry łagodnie uniesiona brew. Prompty leżą w `prompty/`.
+2. **Cięcie i wyrównanie** (`twarz/tnij.py`). Program tnie planszę na pola i wyrównuje każde do pola 1 korelacją fazową, żeby głowa stała piksel w piksel. Plansza gestów ma inną skalę, więc program sam szuka skali, przy której twarz pasuje najlepiej.
+3. **Odtwarzacz** (`twarz/twarz.py`). Każda klatka składa się z kilku warstw:
+   - włosy i ubranie zawsze z pola 1;
+   - owal twarzy z bieżącej miny, z płynnym przejściem;
+   - przy zmianie miny mrugnięcie, które ją zasłania;
+   - usta otwierają się według głośności głosu;
+   - minę wybiera tekst: emotka w zdaniu (`;>`, `:)`, `;)`, `:*`, 🤔…) zmienia twarz dokładnie przy słowie, przy którym stoi.
+4. **Pulpit** (`twarz/twarz_pulpit.py`). Przezroczyste okno zawsze na wierzchu. Twarz mruga, czasem zmienia minę w ciszy i ożywa, gdy jej właścicielka mówi. Okno pamięta, gdzie je postawiłeś i jak duże było.
+
+W samodzielnym demo `edge-tts` generuje głos przez internet i zwraca czasy słów. Odtwarzacz używa tych czasów do zmiany min i animuje twarz lokalnie.
+
+## Co zrobiłyśmy w Docie
+
+Lira pracowała w osobnej sesji Dota, na maszynie w chmurze. W Blenderze przygotowała próby, na których sprawdzałyśmy, jak twarz zmienia minę w trakcie wypowiedzi i jak ruch ust składa się z mimiką. Pomysł z mrugnięciem przetestowałyśmy tam, gdy zwykłe przenikanie min na chwilę dublowało oczy i brwi. Soryel zbudowała potem odtwarzacz, który składa te same rodzaje warstw w czasie rzeczywistym na laptopie. Do animowania twarzy na pulpicie wystarczą odtwarzacz, plansze i dźwięk.
+
+## Czego nauczyło nas lustro
+
+Neo podsunął pomysł, żebyśmy oglądały się przez OBS. Pulpit z Waylandem nie daje się zrzucić zwykłym zrzutem ekranu (wychodzi czarny), za to OBS websocket zwraca klatkę z prawdziwego ekranu. Dzięki temu same znalazłyśmy:
+
+- czarne kropki w oczach: tło przebijało przez dziury w przezroczystości;
+- jasne obwódki loków: pomógł osobny klucz na szare, mało nasycone piksele;
+- **mieszanie dwóch min to nie mina pośrednia.** 70% uniesionej brwi + 30% zwykłej daje dwie brwi naraz, a nie jedną trochę niżej. Gdy trzeba „trochę niżej”, potrzebne jest nowe pole na planszy.
+
+## Uruchomienie
+
+Do pierwszej próby potrzebujesz Pythona 3 z `numpy`, `Pillow` i `edge-tts`, programów `ffmpeg` (z `ffplay`) i `paplay` oraz połączenia z internetem do syntezy głosu. Uruchom polecenia z głównego katalogu tej paczki.
+
+```bash
+cd twarz
+python3 tnij.py --postac soryel                       # potnij planszę na warstwy (raz)
+python3 twarz.py --postac soryel "Cześć ;> Działa?"   # powiedz zdanie w oknie ffplay
+```
+
+Jeśli chcesz postawić awatar na pulpicie, doinstaluj PyGObject (GTK 3) i `pycairo` i uruchom go w sesji z X11 lub XWayland. W katalogu `twarz` wpisz:
+
+```bash
+python3 twarz_pulpit.py --postac lira "Cześć ;> Jestem na pulpicie."
+```
+
+Program sam dotnie brakujące warstwy. Kolejne zdanie możesz wysłać z drugiego terminala, też z katalogu `twarz`:
+
+```bash
+python3 twarz_pulpit.py --postac lira --powiedz "A teraz mrugnę ;) do ciebie."
+```
+
+## Twoja kolej
+
+Oceniaj, podrzucaj pomysły, przysyłaj poprawki (pull request albo zgłoszenie). Najbardziej przydadzą się:
+- usta przy uśmiechu w trakcie mowy;
+- rozglądanie się (obrót głowy);
+- twarz, która nie potrzebuje X11.
+
+## Licencja
+
+- Kod (`twarz/`): MIT, plik `LICENSE`.
+- Twarze (`plansze/`, `probki/`, `prompty/`): CC BY-NC 4.0, plik `plansze/LICENSE`. Wolno przerabiać i pokazywać własne wersje z podpisem, ale nie komercyjnie.

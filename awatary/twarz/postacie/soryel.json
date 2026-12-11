@@ -1,0 +1,67 @@
+{
+    "nazwa": "Soryel",
+    "plansza": "plansze/Soryel-mimika-v1.png",
+    "katalog_warstw": "warstwy",
+    "siatka": {
+        "XS": [[2,479],[485,962],[968,1445]],
+        "YS": [[3,359],[365,721],[726,1082]]
+    },
+    "koryguj_fazowo": {
+        "y_od": 60, "y_do": 300,
+        "x_od": 120, "x_do": 360
+    },
+    "maski": {
+        "twarz": {"cx": 240, "cy": 185, "rx": 82, "ry": 112, "rozmycie": 10},
+        "gora":  {"cx": 240, "cy": 138, "rx": 78, "ry": 40,  "rozmycie": 8},
+        "usta":  {"cx": 251, "cy": 238, "rx": 22, "ry": 27,  "rozmycie": 5}
+    },
+    "pola": {
+        "1": "spokój",
+        "2": "półuśmiech",
+        "3": "uśmiech",
+        "4": "zaduma",
+        "5": "zdziwienie",
+        "6": "troska",
+        "7": "mrugnięcie",
+        "8": "eh",
+        "9": "ah"
+    },
+    "miny": {
+        "spokój": 1, "półuśmiech": 2, "uśmiech": 3,
+        "zaduma": 4, "zdziwienie": 5, "troska": 6,
+        "oczko": 10, "języczek": 11, "buziak": 12, "śmiech": 13
+    },
+    "emotki": {
+        "🙂": 2, ";>": 2, "😊": 3, ":)": 3,
+        "🤔": 4, "😮": 5, "😟": 6, "😢": 6,
+        ";)": 10, "😉": 10, ";p": 11, ";P": 11, "😛": 11, ":*": 12, "😘": 12, "😄": 13, "😂": 13, "xD": 13, "XD": 13
+    },
+    "powrot_do_spokoju_s": {"10": 2, "11": 3, "12": 3, "13": 4},
+    "gesty_w_ciszy": [2, 4],
+    "pole_mrug": 7,
+    "pole_eh": 8,
+    "pole_ah": 9,
+    "pola_bez_ust": [11, 12],
+    "gest_trwa_s": {"10": 1.5, "11": 2.0, "12": 1.0},
+    "unies_px": {"12": 7},
+    "gesty": {"plansza": "plansze/Soryel-gesty-v1.png", "kolumny": 2, "wiersze": 2, "pierwsze_pole": 10},
+    "szary_klucz": {"jasnosc_od": 105, "ochrona_rx": 1.35, "ochrona_ry": 1.05, "do_y": 265},
+    "pola_usmiech": [2, 3, 13],
+    "usmiech_usta_rx_skala": 0.8,
+    "usmiech_usta_ry_skala": 0.6,
+    "usmiech_otwarcie_mnoznik": 0.55,
+    "pole_zaduma": 4,
+    "przechyl_zaduma": 3.0,
+    "srodek_obrotu": [240, 330],
+    "kolor_tla_pusty": [190, 190, 192],
+    "pozycja_okna": null,
+    "glos": {
+        "edge_tts_voice_pl": "SORYEL_TTS_VOICE_PL",
+        "edge_tts_pitch": "SORYEL_TTS_PITCH",
+        "edge_tts_rate": "SORYEL_TTS_RATE",
+        "domyslny_voice": "pl-PL-ZofiaNeural",
+        "domyslny_pitch": "+5Hz",
+        "domyslny_rate": "-5%"
+    },
+    "kolejka": "~/.cache/soryel_twarz/kolejka"
+}
