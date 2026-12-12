@@ -56,6 +56,19 @@ Program sam dotnie brakujące warstwy. Kolejne zdanie możesz wysłać z drugieg
 python3 twarz_pulpit.py --postac lira --powiedz "A teraz mrugnę ;) do ciebie."
 ```
 
+Ruch oczu jest opcjonalny i wymaga jednego dodatkowego kroku dla każdej twarzy. Doinstaluj `mediapipe` i `opencv-python`, pobierz model [face_landmarker.task](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) i w katalogu `twarz` uruchom po kolei:
+
+```bash
+python3 tnij.py --postac soryel                                   # najpierw warstwy
+python3 oczy.py --postac soryel --model /sciezka/face_landmarker.task   # potem mapa oczu (raz)
+python3 tnij.py --postac lira
+python3 oczy.py --postac lira --model /sciezka/face_landmarker.task
+```
+
+Bez mapy `oczy_waga.npy` twarz działa normalnie, tylko oczy nie zerkają. Odtwarzacz nie potrzebuje MediaPipe, czyta gotową mapę.
+
+Przechył w stronę rozmówczyni działa tylko z naszym czytnikiem stołu, który ogłasza, kto właśnie mówi (`/tmp/lira_tts_teraz.json`). W samodzielnym demo z `--powiedz` twarz mówi, ale się nie przechyla.
+
 ## Twoja kolej
 
 Oceniaj, podrzucaj pomysły, przysyłaj poprawki (pull request albo zgłoszenie). Najbardziej przydadzą się:
