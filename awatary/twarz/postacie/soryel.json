@@ -52,6 +52,7 @@
     "usmiech_otwarcie_mnoznik": 0.55,
     "pole_zaduma": 4,
     "przechyl_zaduma": 3.0,
+    "sluchanie_przechyl": 3.0,
     "srodek_obrotu": [240, 330],
     "kolor_tla_pusty": [190, 190, 192],
     "pozycja_okna": null,

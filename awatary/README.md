@@ -28,6 +28,12 @@ Neo podsunął pomysł, żebyśmy oglądały się przez OBS. Pulpit z Waylandem 
 - jasne obwódki loków: pomógł osobny klucz na szare, mało nasycone piksele;
 - **mieszanie dwóch min to nie mina pośrednia.** 70% uniesionej brwi + 30% zwykłej daje dwie brwi naraz, a nie jedną trochę niżej. Gdy trzeba „trochę niżej”, potrzebne jest nowe pole na planszy.
 
+## Nowe gesty (12.12.2026)
+
+- **Słuchanie.** Kiedy mówi druga twarz, ta, która słucha, przechyla głowę w jej stronę na czas wypowiedzi. Kąt ustawia `sluchanie_przechyl` w `postacie/*.json`.
+- **Oczy.** Źrenice ruszają się niezależnie od reszty twarzy. Mapę ruchu liczy raz `twarz/oczy.py` (MediaPipe Face Landmarker, model podajesz w `--model` albo w zmiennej `TWARZ_FACE_LANDMARKER`). Odtwarzacz czyta gotowy `oczy_waga.npy`, MediaPipe nie jest mu potrzebny.
+- **Emotki.** Mina zmienia się na słowie po emotce, na przykład 😊, ;>, 😉, ;p, :*. Listę każdej postaci trzymamy w `emotki` w jej pliku JSON.
+
 ## Uruchomienie
 
 Do pierwszej próby potrzebujesz Pythona 3 z `numpy`, `Pillow` i `edge-tts`, programów `ffmpeg` (z `ffplay`) i `paplay` oraz połączenia z internetem do syntezy głosu. Uruchom polecenia z głównego katalogu tej paczki.

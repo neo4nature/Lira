@@ -230,6 +230,22 @@ class Twarz:
         self.pole_ah = c.get("pole_ah", 9)
         self.pole_zaduma = c.get("pole_zaduma", 4)
         self.przechyl_zaduma = c.get("przechyl_zaduma", 3.0)
+        self.sluchanie_deg = float(c.get("sluchanie_przechyl", 0.0))   # gest „słucham Cię”: przechył w stronę mówiącej (Neo 11.12, live)
+        self.sluchanie_do = -1.0
+        # zerknięcie samymi oczami (Neo 11.12): mapa z oczy.py, tęczówki jadą o zerk px w poziomie, powieki stoją
+        self.zerk, self.zerk_px = 0.0, float(c.get("zerkniecie_px", 4.0))
+        self.oczy_W = None
+        plik_oczu = TU / c.get("katalog_warstw", "warstwy") / "oczy_waga.npy"
+        try:
+            W = np.load(plik_oczu)
+            if W.shape != self.P[1].shape[:2]:          # mapa z innej planszy/rozmiaru — wyłożyłaby klatkę (Lira, przegląd 11.12)
+                print(f"[twarz] {plik_oczu.name}: rozmiar {W.shape} ≠ pole1 {self.P[1].shape[:2]} — zerknięcie wyłączone, "
+                      f"przelicz: python3 oczy.py --postac <nazwa>", file=sys.stderr, flush=True)
+            else:
+                self.oczy_W = np.nan_to_num(W.astype(np.float32)).clip(0, 1)
+        except (OSError, ValueError):
+            print(f"[twarz] brak {plik_oczu.name} — oczy stoją; zerknięcie po: python3 oczy.py --postac <nazwa> "
+                  f"(wymaga mediapipe i opencv)", file=sys.stderr, flush=True)
         sr = c.get("srodek_obrotu", [240, 330])
         self.srodek_obrotu = tuple(sr)
         self.kolor_tla_pusty = tuple(c.get("kolor_tla_pusty", [190, 190, 192]))
@@ -306,10 +322,38 @@ class Twarz:
     def mrugnij(self, t):
         self.t_mrug = t
 
+    def slucham(self, t, ile_s):
+        """Mówi druga twarz: przez ile_s głowa lekko przechyla się w jej stronę, potem miękko wraca."""
+        self.sluchanie_do = t + ile_s
+
+    def _cel_przechylu(self, t):
+        if self.mina == self.pole_zaduma:
+            return self.przechyl_zaduma
+        return self.sluchanie_deg if t < self.sluchanie_do else 0.0
+
+    def _cel_zerkniecia(self, t):
+        if self.oczy_W is None or t >= self.sluchanie_do or self.sluchanie_deg == 0:
+            return 0.0
+        return -self.zerk_px if self.sluchanie_deg > 0 else self.zerk_px   # przechył +: rozmówczyni po lewej → oczy w lewo
+
+    def _zerknij(self, img):
+        """Przesuwa piksele oczu o zerk·W w poziomie (interpolacja liniowa) w prostokącie wokół oczu."""
+        r0, r1, c0, c1 = self.oczy_box
+        sub = img[r0:r1, c0:c1]
+        h, w = sub.shape[:2]
+        zx = np.arange(w, dtype=np.float32)[None, :] - self.zerk * self.oczy_Wc
+        x0 = np.clip(np.floor(zx).astype(np.int32), 0, w - 2)
+        f = np.clip(zx - x0, 0, 1)[..., None]
+        rows = np.arange(h)[:, None]
+        img[r0:r1, c0:c1] = sub[rows, x0] * (1 - f) + sub[rows, x0 + 1] * f
+        return img
+
     def spokojna(self, t):
         """Nic się nie rusza (po przejściu, po mrugnięciu, przechył osiadł) — klatka taka jak poprzednia."""
-        cel = self.przechyl_zaduma if self.mina == self.pole_zaduma else 0.0
+        cel = self._cel_przechylu(t)
         cel_u = float(self.unies_px.get(str(self.mina), 0))
+        if abs(self._cel_zerkniecia(t) - self.zerk) > 0.05:
+            return False
         return (t - self.t_zmiany > 0.35 and t - self.t_mrug > 0.2 and abs(cel - self.przechyl) < 0.05
                 and abs(cel_u - self.unies) < 0.3)
 
@@ -320,6 +364,16 @@ class Twarz:
         ys, xs = np.nonzero(m)
         self.Y, self.X = slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1)
         self.Pc = {i: v[self.Y, self.X] for i, v in self.P.items()}
+        if self.oczy_W is not None:
+            Wc = self.oczy_W[self.Y, self.X]
+            ys, xs = np.nonzero(Wc > 0.01)
+            if len(ys):
+                m = 2
+                self.oczy_box = (max(ys.min() - m, 0), ys.max() + m + 1, max(xs.min() - m, 0), xs.max() + m + 1)
+                r0, r1, c0, c1 = self.oczy_box
+                self.oczy_Wc = Wc[r0:r1, c0:c1]
+            else:
+                self.oczy_W = None
         self.Mc = {k: v[self.Y, self.X] for k, v in self.M.items()}
         kan = [self.P[1].clip(0, 255)] + ([self.alfa * 255] if self.alfa is not None else [])
         self.baza = np.dstack(kan).astype(np.uint8)
@@ -415,8 +469,11 @@ class Twarz:
                 w_bez = (k if self.mina in pb else 0.0) + ((1 - k) if self.poprzednia in pb else 0.0)
                 alfa = alfa * (1 - min(1.0, w_bez))
             img = img * (1 - alfa) + usta * alfa
-        cel = self.przechyl_zaduma if self.mina == self.pole_zaduma else 0.0   # zaduma: lekki przechył
-        self.przechyl += (cel - self.przechyl) * 0.12
+        cel = self._cel_przechylu(t)   # zaduma albo słuchanie: lekki przechył
+        self.przechyl += (cel - self.przechyl) * 0.06
+        self.zerk += (self._cel_zerkniecia(t) - self.zerk) * 0.3      # oczy szybciej niż głowa (0,06): najpierw wzrok
+        if self.oczy_W is not None and abs(self.zerk) > 0.05:
+            img = self._zerknij(img)
         kadr = self.baza.copy()
         kadr[self.Y, self.X, :3] = img.clip(0, 255).astype(np.uint8)
         out = Image.fromarray(kadr, "RGBA" if self.alfa is not None else "RGB")

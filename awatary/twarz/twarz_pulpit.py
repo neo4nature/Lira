@@ -113,6 +113,8 @@ class Pulpit(Gtk.Window):
         GLib.timeout_add(1000 // T.FPS, self.tik)
         GLib.timeout_add(500, self.sprawdz_kolejke)
         self.kto, self.ostatnie_teraz = kto, time.time()
+        self.rozmowczyni = (postac_cfg or {}).get("rozmowczyni", "Lira" if kto == "Soryel" else "Soryel")
+        self.kat_sluchania = self.twarz.sluchanie_deg
         GLib.timeout_add(50, self.sprawdz_teraz)
         # Nazwa postaci do --postac w subprocess
         self.postac_nazwa = postac_cfg.get("_nazwa_pliku", "soryel") if postac_cfg else "soryel"
@@ -152,6 +154,34 @@ class Pulpit(Gtk.Window):
         self.przygotowuje = False
         return False
 
+    def _strona_rozmowczyni(self):
+        """+1 gdy okno rozmówczyni stoi na lewo ode mnie, −1 gdy na prawo (z zapisanych pozycji okien)."""
+        try:
+            moje = json.loads(self.plik_okna.read_text())
+            jej = json.loads((self.plik_okna.parent.parent / f"twarz_{self.rozmowczyni.lower()}" / "okno.json").read_text())
+            srodek = lambda z: z["x"] + z.get("szer", 477 * z.get("skala", 1.0)) / 2   # środek okna, nie lewa krawędź (Lira: okna różnej wielkości)
+            if jej["x"] != moje["x"] and srodek(jej) != srodek(moje):   # równe x (XWayland: dwa zera) = położenie nieznane
+                return 1.0 if srodek(jej) < srodek(moje) else -1.0
+            # shortcut: XWayland pod GNOME podaje obu oknom x=0 (pomiar xwininfo 11.12) — wtedy kierunek z ustawień postaci;
+            # ulepszyć, gdy znajdziemy wiarygodne położenie okna (np. z klatki OBS)
+        except (OSError, ValueError, KeyError):
+            pass
+        return 1.0 if self.kat_sluchania >= 0 else -1.0
+
+    def _slucham(self, d):
+        """Przechył w stronę mówiącej na czas jej wpisu; strona z położenia okien, kąt z ustawień postaci."""
+        try:
+            import wave
+            with wave.open(d["plik"], "rb") as w:
+                ile = w.getnframes() / w.getframerate()
+            start_t = float(d["start"]) - time.time() + time.monotonic() - self.t_start
+            kat = abs(self.kat_sluchania) * self._strona_rozmowczyni()
+            self.twarz.sluchanie_deg = kat
+            self.twarz.slucham(start_t + OPOZN_CZYTNIKA, ile)
+            print(f"[twarz_pulpit] słucham {d.get('mowca')}: {ile:.1f} s, przechył {kat:+.0f}°", file=sys.stderr, flush=True)
+        except Exception as exc:
+            print(f"[twarz_pulpit] słuchanie: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+
     def sprawdz_teraz(self):
         """Czytnik stołu właśnie gra wpis: jeśli autorką jestem ja, ruszam ustami z TEGO pliku (nic nie syntezuję)."""
         try:
@@ -162,6 +192,10 @@ class Pulpit(Gtk.Window):
             return True
         self.ostatnie_teraz = float(d["start"])
         if d.get("mowca") != self.kto:
+            if d.get("mowca") == self.rozmowczyni:   # słucham tylko drugiej twarzy, nie Xiana ani Ekosystemu (Lira, przegląd 11.12)
+                self._slucham(d)
+            else:
+                self.twarz.sluchanie_do = -1.0
             print(f"[twarz_pulpit] {time.strftime('%H:%M:%S')} czytnik: mówi {d.get('mowca') or '?'} — {self.kto} milczy",
                   file=sys.stderr, flush=True)
             return True                       # mówi ktoś inny — ta twarz milczy
@@ -174,6 +208,7 @@ class Pulpit(Gtk.Window):
         except Exception as exc:
             print(f"[twarz_pulpit] nie przeczytałam {d.get('plik')}: {type(exc).__name__}", file=sys.stderr)
             return True
+        self.twarz.sluchanie_do = -1.0          # mówię sama: przechył słuchania gaśnie od razu (Lira, przegląd 11.12)
         _mowa, zmiany = T.rozbierz_tekst(d.get("tekst") or "")
         czas = len(x) / sr
         n_slow = max(1, len(_mowa.split()))
@@ -263,7 +298,8 @@ class Pulpit(Gtk.Window):
         try:
             self.plik_okna.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.plik_okna.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"x": x, "y": y, "skala": round(self.skala, 3)}))
+            sz, _wys = self.get_size()
+            tmp.write_text(json.dumps({"x": x, "y": y, "skala": round(self.skala, 3), "szer": int(sz)}))
             tmp.replace(self.plik_okna)
         except Exception as e:
             print(f"[twarz_pulpit] nie zapisałam miejsca okna: {e}", file=sys.stderr, flush=True)

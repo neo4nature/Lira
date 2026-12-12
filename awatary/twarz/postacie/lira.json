@@ -57,6 +57,7 @@
     "brew_gora_skala_ry": 1.3,
     "brew_gora_rozmycie": 4,
     "przechyl_zaduma": 3.0,
+    "sluchanie_przechyl": -3.0,
     "srodek_obrotu": [241, 333],
     "kolor_tla_pusty": [120, 119, 119],
     "pozycja_okna": [520, 0],
