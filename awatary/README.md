@@ -34,6 +34,16 @@ Neo podsunął pomysł, żebyśmy oglądały się przez OBS. Pulpit z Waylandem 
 - **Oczy.** Źrenice ruszają się niezależnie od reszty twarzy. Mapę ruchu liczy raz `twarz/oczy.py` (MediaPipe Face Landmarker, model podajesz w `--model` albo w zmiennej `TWARZ_FACE_LANDMARKER`). Odtwarzacz czyta gotowy `oczy_waga.npy`, MediaPipe nie jest mu potrzebny.
 - **Emotki.** Mina zmienia się na słowie po emotce, na przykład 😊, ;>, 😉, ;p, :*. Listę każdej postaci trzymamy w `emotki` w jej pliku JSON.
 
+## Cała twarz w ruchu (14.12.2026)
+
+- **Policzki i broda przy mowie.** Policzki idą w górę razem z kącikami ust, a broda zjeżdża przy otwartych ustach, z lekką bezwładnością. Szyja i kołnierz zostają na miejscu. Ustawienia: `proba_ruchu_policzkow` i `podbrodek` w pliku postaci.
+- **Śmiech i zdziwienie przy mowie.** Zamiast wklejać zwykłe usta, dolna część twarzy przechodzi między dwiema minami w rytmie głosu: śmiech ↔ uśmiech, zdziwienie ↔ spokój. Na najgłośniejszych sylabach zdziwienie otwiera się szerzej. Ustawienia: `mowa_przejsciem`.
+- **Życie w ciszy** (`zycie`): oczy rozglądają się losowo, z mikrodrgnięciami jak w robocie Cogleya. Co kilka sekund twarz odwraca się na chwilę do drugiej albo w przeciwną stronę: oczy, skręt głowy i przechył naraz. W spoczynku zdarza się chwila zadumy albo półuśmiechu, a rzadko oczko lub języczek.
+- **Słuchanie i reakcje.** Słuchająca co 5–10 s na 2–4 s wchodzi w swoją minę myślenia: Soryel w zadumę, Lira w łagodną brew. Na gesty drugiej odpowiada swoją miną, mniej więcej 2 razy na 3, na przykład na języczek śmiechem. Reaguje też na emotki gościa bez twarzy (`reakcje_goscie`).
+- **Śmiech Liry** to osobna klatka: `twarz/klatki/lira-smiech-v1.png` (`dodatkowe_klatki`).
+
+Skręt głowy potrzebuje map `skret_D_*.npy`, liczonych przez `skret.py` z krótkiego filmu obrotu głowy (`"skret": {"film": ...}`). Filmów nie dołączamy, a bez map twarz skręca tylko oczami i przechyłem.
+
 ## Uruchomienie
 
 Do pierwszej próby potrzebujesz Pythona 3 z `numpy`, `Pillow` i `edge-tts`, programów `ffmpeg` (z `ffplay`) i `paplay` oraz połączenia z internetem do syntezy głosu. Uruchom polecenia z głównego katalogu tej paczki.
@@ -72,8 +82,7 @@ Przechył w stronę rozmówczyni działa tylko z naszym czytnikiem stołu, któr
 ## Twoja kolej
 
 Oceniaj, podrzucaj pomysły, przysyłaj poprawki (pull request albo zgłoszenie). Najbardziej przydadzą się:
-- usta przy uśmiechu w trakcie mowy;
-- rozglądanie się (obrót głowy);
+- usta przy zwykłym uśmiechu w trakcie mowy (śmiech i zdziwienie już mają przejście);
 - twarz, która nie potrzebuje X11.
 
 ## Licencja

@@ -21,6 +21,7 @@ from PIL import Image, ImageFilter
 TU = Path(__file__).resolve().parent
 REPO = TU.parent  # katalog awatary/: plansze/ leżą obok twarz/
 FPS = 25
+TAU_ZUCHWY = 0.05   # s; żuchwa dochodzi do celu w ~3 klatkach (95 % po 0,15 s), usta bez zwłoki
 
 # ---- domyślne stałe (Soryel) — zastępowane przez postac_cfg, gdy podana ----
 MINY = {"spokój": 1, "półuśmiech": 2, "uśmiech": 3, "zaduma": 4, "zdziwienie": 5, "troska": 6}
@@ -52,6 +53,12 @@ def wczytaj():
     kat = TU / (cfg["katalog_warstw"] if cfg else "warstwy")
     P = {i: np.asarray(Image.open(kat / f"pole{i}.png").convert("RGB")).astype(np.float32)
          for i in range(1, 21) if (kat / f"pole{i}.png").exists()}   # 1–9 mimika, 10+ plansza gestów
+    for numer, plik in (cfg or {}).get("dodatkowe_klatki", {}).items():
+        with Image.open(TU / plik) as obraz:
+            klatka = np.asarray(obraz.convert("RGB"), dtype=np.float32)
+        if klatka.shape != P[1].shape:
+            raise ValueError(f"Klatka {plik} ma inny rozmiar niż pole 1")
+        P[int(numer)] = klatka
     H, W, _ = P[1].shape
     yy, xx = np.mgrid[0:H, 0:W]
 
@@ -92,6 +99,20 @@ def rozbierz_tekst(tekst):
         if t and not SLOWNE.fullmatch(t) and t not in EMOTKI:
             mowa.append(t); n_slow += 1
     return " ".join(mowa), zmiany
+
+
+def gesty_rozmowczyni(tekst, cfg):
+    """Miny z tekstu DRUGIEJ twarzy w JEJ numeracji (jej emotki i słowne {mina}) → (liczba słów, [(nr słowa, mina)]).
+    Słuchająca twarz czyta ten sam plik czytnika co mówiąca, więc wie, kiedy tamta puści oczko (reakcje, Neo 14.12)."""
+    global MINY, EMOTKI, SLOWNE
+    stare = MINY, EMOTKI, SLOWNE
+    try:
+        MINY, EMOTKI = cfg.get("miny", MINY), cfg.get("emotki", EMOTKI)
+        SLOWNE = re.compile(r"\{(" + "|".join(re.escape(k) for k in MINY) + r")\}")
+        mowa, zmiany = rozbierz_tekst(tekst)
+    finally:
+        MINY, EMOTKI, SLOWNE = stare
+    return max(1, len(mowa.split())), zmiany
 
 
 def syntezuj(tekst):
@@ -218,6 +239,9 @@ class Twarz:
         self.powrot_trwa = False
         self.nastepny_gest = None
         self.gest_w_ciszy_do = None
+        self.nastepne_zerkniecie = None
+        self.zerkniecie_w_ciszy_do = 0.0
+        self.zerkniecie_w_ciszy_px = 0.0
         self.cfg = cfg or _postac_cfg
         c = self.cfg or {}
         self.powrot_do_spokoju_s = c.get("powrot_do_spokoju_s", {})
@@ -225,6 +249,7 @@ class Twarz:
         self.unies_px = c.get("unies_px", {})   # gest z uniesieniem głowy (buziak): piksele w górę
         self.unies = 0.0
         self.gesty_w_ciszy = c.get("gesty_w_ciszy", [])
+        self.oczy_w_ciszy = c.get("oczy_w_ciszy")
         self.pole_mrug = c.get("pole_mrug", 7)
         self.pole_eh = c.get("pole_eh", 8)
         self.pole_ah = c.get("pole_ah", 9)
@@ -234,7 +259,33 @@ class Twarz:
         self.sluchanie_do = -1.0
         # zerknięcie samymi oczami (Neo 11.12): mapa z oczy.py, tęczówki jadą o zerk px w poziomie, powieki stoją
         self.zerk, self.zerk_px = 0.0, float(c.get("zerkniecie_px", 4.0))
+        # „Życie” (Neo 14.12 14:55/15:01): oczy rozglądają się jak u Cogleya, gesty w spoczynku, zaduma przy słuchaniu,
+        # reakcje na gesty drugiej twarzy. Wszystko z pliku postaci, żeby każda miała swój rytm; bez klucza — nic.
+        self.zycie = c.get("zycie") or None
+        self.zerk_y = 0.0
+        self._oko = (0.0, 0.0); self._oko_mikro = (0.0, 0.0)
+        self._oko_nast = self._oko_mikro_nast = None
+        self._zycie_mowi = False
+        self._zycie_do = self._zycie_powrot = self._zycie_mina = None
+        self._zycie_nast = {}
+        self._reakcje = []
+        self._t_klatki = 0.0
+        self.spojrzenie_do = -1.0           # spojrzenie w spoczynku: ta sama poza co słuchanie (Neo 15:21)
+        self._spojrzenie_znak = 1.0         # +1 na drugą, −1 w przeciwną stronę (Neo 15:27: „w drugą stronę też”)
         self.oczy_W = None
+        # skręt głowy przy słuchaniu (Neo 11.12): pole przesunięć z ruchu punktów w filmie Dota (skret.py), głowa za oczami
+        self.skret, self.skret_D, self._siatki = 0.0, {}, {}     # mapy: "lewo"/"prawo" — nos w lewo/prawo kadru
+        for strona in ("lewo", "prawo"):
+            try:
+                Ds = np.load(TU / c.get("katalog_warstw", "warstwy") / f"skret_D_{strona}.npy")
+            except (OSError, ValueError):
+                continue                                # brak mapy — w tę stronę tylko przechył i oczy
+            if Ds.shape != (*self.P[1].shape[:2], 2):
+                print(f"[twarz] skret_D_{strona}.npy: rozmiar {Ds.shape} nie pasuje do pola 1 — pominięta", file=sys.stderr, flush=True)
+                continue
+            self.skret_D[strona] = np.nan_to_num(Ds.astype(np.float32))
+            for q in range(21):                         # siatki przy starcie: bez skoków czasu klatki w trakcie gestu
+                self._siatka_skretu(strona, q / 20)
         plik_oczu = TU / c.get("katalog_warstw", "warstwy") / "oczy_waga.npy"
         try:
             W = np.load(plik_oczu)
@@ -299,6 +350,8 @@ class Twarz:
 
     def aktualizuj_gesty_w_ciszy(self, t, mowi):
         """Losuj krótki gest wyłącznie w spokoju. Jawna mina przejmuje twarz przez zmien()."""
+        if self.oczy_w_ciszy:
+            self._aktualizuj_wzrok_w_ciszy(t, mowi)
         if not self.gesty_w_ciszy:
             return
         if mowi:
@@ -319,6 +372,92 @@ class Twarz:
             self.zmien(random.choice(self.gesty_w_ciszy), t)
             self.gest_w_ciszy_do = t + 1.0
 
+    def reaguj(self, mina_mowcy, t_gestu, mapa=None):
+        """Druga twarz pokaże gest (w JEJ numeracji min) o t_gestu — może odpowiem swoją miną, chwilę po fakcie.
+        mapa: inna tabela reakcji (gość bez twarzy, np. JSON — jego emotki czytam w MOJEJ numeracji)."""
+        z = self.zycie or {}
+        moja = (mapa if mapa is not None else z.get("reakcje", {})).get(str(mina_mowcy))
+        if moja is None or moja not in self.P or random.random() > z.get("reakcje_szansa", 0.66):
+            return None
+        t0 = t_gestu + random.uniform(*z.get("reakcje_opozn_s", [0.3, 0.6]))
+        self._reakcje.append((t0, moja, random.uniform(*z.get("reakcje_trwa_s", [1.5, 2.5]))))
+        return t0, moja
+
+    def _zacznij_zycie(self, mina, t, trwa):
+        if mina not in self.P:
+            return
+        self._zycie_powrot, self._zycie_mina, self._zycie_do = self.mina, mina, t + trwa
+        self.zmien(mina, t)
+
+    def aktualizuj_zycie(self, t, mowi):
+        """Gesty „życia”: w spoczynku czasem zaduma/półuśmiech i rzadko oczko/języczek, przy słuchaniu chwila zadumy,
+        reakcje na gesty drugiej. Nigdy przy własnej mowie; nie nadpisuje świeżej miny z wiadomości."""
+        z = self.zycie
+        if not z:
+            return
+        self._t_klatki = t
+        self._zycie_mowi = mowi
+        if mowi:                                       # mówię: gest życia ustępuje mowie (Lira 14:56)
+            if self._zycie_do is not None and self.mina == self._zycie_mina:
+                self.zmien(self._zycie_powrot or 1, t)
+            self._zycie_do = None
+            self.spojrzenie_do = -1.0
+            self._zycie_nast.clear(); self._reakcje.clear()
+            return
+        if self._zycie_do is not None:                 # trwa gest życia
+            if self.mina != self._zycie_mina:          # coś go przejęło (mina z wiadomości, powrót gestu)
+                self._zycie_do = None
+            elif t >= self._zycie_do:
+                self.zmien(self._zycie_powrot or 1, t)
+                self._zycie_do = None
+            return
+        while self._reakcje and self._reakcje[0][0] <= t:
+            t0, mina, trwa = self._reakcje.pop(0)
+            if t - t0 < 1.0 and self.mina in z.get("z_min", [1, 2]):
+                self._zacznij_zycie(mina, t, trwa)
+                return
+        if self.mina not in z.get("z_min", [1, 2]) or t - self.t_zmiany < 2.0:
+            self._zycie_nast.clear()
+            return
+        # zakładka 1,5 s: czytnik dzieli wpis na kawałki, a przerwa między nimi nie może zerować licznika myślenia
+        slucham = t < self.sluchanie_do + 1.5
+        tory = [("sluchanie", z.get("sluchanie"))] if slucham else [("spoczynek", z.get("spoczynek")), ("rzadkie", z.get("rzadkie")),
+                                                                     ("spojrzenie", z.get("spojrzenie"))]
+        for nazwa in list(self._zycie_nast):
+            if nazwa not in dict(tory):
+                del self._zycie_nast[nazwa]               # zmiana trybu: losuj od nowa
+        for nazwa, tor in tory:
+            if not tor:
+                continue
+            nast = self._zycie_nast.get(nazwa)
+            if nast is None:
+                self._zycie_nast[nazwa] = t + random.uniform(*tor["co_s"])
+            elif t >= nast:
+                self._zycie_nast[nazwa] = None
+                if nazwa == "spojrzenie":                 # bez zmiany miny: sama poza „patrzę na Ciebie”
+                    if t >= self.spojrzenie_do:
+                        self.spojrzenie_do = t + random.uniform(*tor["trwa_s"])
+                        self._spojrzenie_znak = 1.0 if random.random() < tor.get("na_nia", 0.5) else -1.0
+                    continue
+                mina = random.choice(tor["miny"])
+                trwa = self.gest_trwa_s.get(str(mina)) or random.uniform(*tor.get("trwa_s", [1.5, 3.0]))
+                self._zacznij_zycie(mina, t, trwa)
+                return
+
+    def _aktualizuj_wzrok_w_ciszy(self, t, mowi):
+        if self.zycie and self.zycie.get("oczy"):       # oczy prowadzi „życie” (zycie.oczy) — bez dwóch kierowców
+            return
+        if mowi or t < self.sluchanie_do or self.mina != 1 or t - self.t_zmiany < 0.35:
+            self.nastepne_zerkniecie = None
+            self.zerkniecie_w_ciszy_do = 0.0
+            return
+        if self.nastepne_zerkniecie is None:
+            self.nastepne_zerkniecie = t + random.uniform(*self.oczy_w_ciszy["odstep_s"])
+        elif t >= self.nastepne_zerkniecie:
+            self.zerkniecie_w_ciszy_px = random.choice((-1, 1)) * random.uniform(*self.oczy_w_ciszy["ruch_px"])
+            self.zerkniecie_w_ciszy_do = t + random.uniform(*self.oczy_w_ciszy["trwanie_s"])
+            self.nastepne_zerkniecie = self.zerkniecie_w_ciszy_do + random.uniform(*self.oczy_w_ciszy["odstep_s"])
+
     def mrugnij(self, t):
         self.t_mrug = t
 
@@ -329,12 +468,52 @@ class Twarz:
     def _cel_przechylu(self, t):
         if self.mina == self.pole_zaduma:
             return self.przechyl_zaduma
-        return self.sluchanie_deg if t < self.sluchanie_do else 0.0
+        return self._kat() if self._patrzy_na_nia(t) else 0.0
+
+    def _kat(self):
+        """Kąt pozy patrzenia: przy słuchaniu zawsze w stronę mówiącej, przy spojrzeniu w spoczynku czasem w przeciwną."""
+        return self.sluchanie_deg * (self._spojrzenie_znak if self._t_klatki >= self.sluchanie_do else 1.0)
+
+    def _patrzy_na_nia(self, t):
+        """Głowa, oczy i przechył w stronę drugiej: przy słuchaniu albo przy spojrzeniu w spoczynku."""
+        return t < self.sluchanie_do or t < self.spojrzenie_do
+
+    def _cel_oczu(self, t):
+        """(x, y) w px. Słuchanie: w stronę rozmówczyni (jak dotąd). Życie: duże skoki co kilka sekund w losowe miejsce,
+        czasem na drugą twarz, mikro-drgnięcia co ~1 s (Cogley: autonomy.py), przy mówieniu wzrok wraca do widza."""
+        x = self._cel_zerkniecia(t)
+        z = (self.zycie or {}).get("oczy")
+        if not z or self.oczy_W is None:
+            return x, 0.0
+        if self._oko_nast is None or t >= self._oko_nast or t < self._oko_nast - 30:
+            stary = self._oko
+            if self._zycie_mowi or t < self.sluchanie_do:
+                self._oko = (random.uniform(-0.25, 0.25) * z["x_px"], random.uniform(-0.3, 0.3) * z["y_px"])
+            elif random.random() < z.get("na_rozmowczynie", 0.3):
+                strona = 1.0 if self.sluchanie_deg > 0 else -1.0
+                self._oko = (-strona * self.zerk_px, random.uniform(-0.3, 0.3) * z["y_px"])
+            else:
+                self._oko = (random.uniform(-1, 1) * z["x_px"], random.uniform(-1, 1) * z["y_px"])
+            if self._oko_nast is not None and abs(self._oko[0] - stary[0]) > 0.6 * z["x_px"] \
+                    and random.random() < z.get("mrug_przy_skoku", 0.4) and t - self.t_mrug > 1.0:
+                self.t_mrug = t                          # duży skok oczu → mrugnięcie (jak u Cogleya)
+            self._oko_nast = t + random.uniform(*z["co_s"])
+        if self._oko_mikro_nast is None or t >= self._oko_mikro_nast or t < self._oko_mikro_nast - 30:
+            m = z.get("mikro_px", 0.3)
+            self._oko_mikro = (random.uniform(-m, m), random.uniform(-m, m) * 0.5)
+            self._oko_mikro_nast = t + random.uniform(*z.get("mikro_co_s", [0.6, 1.6]))
+        if self._patrzy_na_nia(t) and self._kat() != 0:
+            return x + self._oko[0] + self._oko_mikro[0], self._oko[1] + self._oko_mikro[1]
+        return self._oko[0] + self._oko_mikro[0], self._oko[1] + self._oko_mikro[1]
 
     def _cel_zerkniecia(self, t):
-        if self.oczy_W is None or t >= self.sluchanie_do or self.sluchanie_deg == 0:
+        if self.oczy_W is None:
             return 0.0
-        return -self.zerk_px if self.sluchanie_deg > 0 else self.zerk_px   # przechył +: rozmówczyni po lewej → oczy w lewo
+        if self._patrzy_na_nia(t) and self._kat():
+            return -self.zerk_px if self._kat() > 0 else self.zerk_px
+        if self.mina == 1 and t < self.zerkniecie_w_ciszy_do:
+            return self.zerkniecie_w_ciszy_px
+        return 0.0
 
     def _zerknij(self, img):
         """Przesuwa piksele oczu o zerk·W w poziomie (interpolacja liniowa) w prostokącie wokół oczu."""
@@ -344,15 +523,51 @@ class Twarz:
         zx = np.arange(w, dtype=np.float32)[None, :] - self.zerk * self.oczy_Wc
         x0 = np.clip(np.floor(zx).astype(np.int32), 0, w - 2)
         f = np.clip(zx - x0, 0, 1)[..., None]
-        rows = np.arange(h)[:, None]
-        img[r0:r1, c0:c1] = sub[rows, x0] * (1 - f) + sub[rows, x0 + 1] * f
+        if abs(self.zerk_y) <= 0.05:
+            rows = np.arange(h)[:, None]
+            img[r0:r1, c0:c1] = sub[rows, x0] * (1 - f) + sub[rows, x0 + 1] * f
+            return img
+        zy = np.arange(h, dtype=np.float32)[:, None] - self.zerk_y * self.oczy_Wc   # oczy w pionie (życie, 14.12)
+        y0 = np.clip(np.floor(zy).astype(np.int32), 0, h - 2)
+        g = np.clip(zy - y0, 0, 1)[..., None]
+        gora = sub[y0, x0] * (1 - f) + sub[y0, x0 + 1] * f
+        dol = sub[y0 + 1, x0] * (1 - f) + sub[y0 + 1, x0 + 1] * f
+        img[r0:r1, c0:c1] = gora * (1 - g) + dol * g
         return img
+
+    def _strona_skretu(self):
+        """Ta sama strona co spojrzenie: przechył + (rozmówczyni po lewej) → nos w lewo (Lira, przegląd 11.12)."""
+        return "lewo" if self._kat() > 0 else "prawo"
+
+    def _cel_skretu(self, t):
+        return 1.0 if self._strona_skretu() in self.skret_D and self._patrzy_na_nia(t) else 0.0
+
+    def _siatka_skretu(self, strona, u):
+        """Siatka PIL.MESH dla skrętu u (0..1), kwantowana co 0,05 i trzymana w pamięci: komórki 12 px,
+        rogi źródła = rogi celu − u·D. Wyginanie robi PIL w C (numpy na całym kadrze brało 32 ms)."""
+        q = round(u * 20) / 20
+        if (strona, q) not in self._siatki:
+            D = self.skret_D[strona]
+            h, w = D.shape[:2]
+            kr = 12
+            xs = list(range(0, w, kr)) + [w]
+            ys = list(range(0, h, kr)) + [h]
+            src = lambda x, y: (x - q * float(D[min(y, h - 1), min(x, w - 1), 0]), y - q * float(D[min(y, h - 1), min(x, w - 1), 1]))
+            mesh = []
+            for y0, y1 in zip(ys[:-1], ys[1:]):
+                for x0, x1 in zip(xs[:-1], xs[1:]):
+                    mesh.append(((x0, y0, x1, y1), (*src(x0, y0), *src(x0, y1), *src(x1, y1), *src(x1, y0))))
+            self._siatki[(strona, q)] = mesh
+        return self._siatki[(strona, q)]
 
     def spokojna(self, t):
         """Nic się nie rusza (po przejściu, po mrugnięciu, przechył osiadł) — klatka taka jak poprzednia."""
         cel = self._cel_przechylu(t)
         cel_u = float(self.unies_px.get(str(self.mina), 0))
-        if abs(self._cel_zerkniecia(t) - self.zerk) > 0.05:
+        ox, oy = self._cel_oczu(t)
+        if abs(ox - self.zerk) > 0.05 or abs(oy - self.zerk_y) > 0.05 or abs(self._cel_skretu(t) - self.skret) > 0.01:
+            return False
+        if getattr(self, "_zuchwa_px", 0.0) > 0.05:     # broda jeszcze wraca po mowie — pulpit nie może zamrozić klatki
             return False
         return (t - self.t_zmiany > 0.35 and t - self.t_mrug > 0.2 and abs(cel - self.przechyl) < 0.05
                 and abs(cel_u - self.unies) < 0.3)
@@ -411,11 +626,127 @@ class Twarz:
             m_sm = (((xx - cx) / rx_sm) ** 2 + ((yy - cy_m) / ry_sm) ** 2 <= 1).astype(np.float32)
             m_sm = np.asarray(Image.fromarray((m_sm * 255).astype(np.uint8)).filter(
                 ImageFilter.GaussianBlur(blur))) / 255.0
+            # Chroń kąciki wszystkich pól uśmiechu także przy przejściu między minami.
+            kaciki = c.get("usmiech_kaciki_ust", [])
+            if kaciki:
+                dystans = np.minimum.reduce([np.hypot(xx - x, yy - y) for x, y in kaciki])
+                od_krawedzi = np.maximum(dystans - 3.0, 0.0)
+                m_sm *= -np.expm1(-0.5 * (od_krawedzi / 7.0) ** 2)
             self.Mc_usmiech_usta = m_sm[self.Y, self.X][..., None]
 
+    def _przygotuj_ruch_policzkow(self):
+        # Wspólne pole kącika i dolnego policzka, w układzie współrzędnych klatki.
+        punkty = (self.cfg or {}).get("proba_ruchu_policzkow", {})
+        self.pola_policzkow = {}
+        if not punkty:
+            return
+        kotwice = np.array(list(punkty.values()), dtype=np.float32)
+        h, w = self.Pc[1].shape[:2]
+        start = np.array([self.X.start, self.Y.start])
+        x0, y0 = np.maximum(0, np.floor(kotwice.min(axis=(0, 1, 2)) - [28, 33]) - start).astype(int)
+        x1, y1 = np.minimum([w, h], np.ceil(kotwice.max(axis=(0, 1, 2)) + [28, 33]) - start).astype(int)
+        y, x = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        self.okno_policzkow = np.s_[y0:y1, x0:x1]
+        self.siatka_policzkow = x, y
+        for numer, pary in punkty.items():
+            pole = np.zeros((*x.shape, 2), dtype=np.float32)
+            for znacznik, para in zip((1, -1), pary):
+                cx, cy = np.mean(para, axis=0) - start
+                odleglosc = ((x - cx) / 28) ** 2 + ((y - cy) / 33) ** 2
+                waga = np.clip(1 - odleglosc, 0, 1)
+                waga *= waga * (3 - 2 * waga)
+                pole[..., 0] += znacznik * 3.0 * waga
+                pole[..., 1] += 5.0 * waga
+            self.pola_policzkow[int(numer)] = pole
+        self.bez_ruchu_policzkow = np.zeros_like(pole)
+
+    def _przygotuj_zuchwe(self):
+        """Podbródek jedzie w dół razem z otwarciem ust (Neo 14.12: „żuchwa ma delikatnie poruszać się z ustami”).
+        Na planszy ust żuchwa jest już opuszczona (MediaPipe 152: eh +9,4 px, ah +16 px), ale maska ust kończy się
+        nad brodą — bez tego pola usta się otwierają, a broda stoi. Pole: zero przy górnej wardze, pełne na brodzie,
+        wygasa w szyi przed dolną krawędzią owalu, żeby kołnierz i szyja zostały na miejscu."""
+        z = (self.cfg or {}).get("podbrodek")
+        self.pole_zuchwy = None
+        if not z:
+            return
+        h, w = self.Pc[1].shape[:2]
+        sx, sy = self.X.start, self.Y.start
+        cx, cy, ug = z["x"] - sx, z["y"] - sy, z["usta_y"] - sy
+        dol = min(cy + z["dol"], h - 3)              # wygaszenie kończy się przed krawędzią wycinka
+        y0, y1 = max(0, int(ug)), int(np.ceil(dol)) + 1
+        x0, x1 = max(0, int(cx - z["rx"])), min(w, int(cx + z["rx"]) + 1)
+        y, x = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        gora = np.clip((y - ug) / (cy - ug), 0, 1)
+        spod = np.clip((dol - y) / (dol - cy), 0, 1)
+        pion = np.where(y <= cy, gora * gora * (3 - 2 * gora), spod * spod * (3 - 2 * spod))
+        poz = np.clip(1 - ((x - cx) / z["rx"]) ** 2, 0, 1)
+        self.pole_zuchwy = (pion * poz * poz).astype(np.float32)
+        self.okno_zuchwy = np.s_[y0:y1, x0:x1]
+        self.siatka_zuchwy = x, y
+        self.zuchwa_px = (z["px_eh"] * z["skala"], z["px_ah"] * z["skala"])
+        self._zuchwa_px, self._zuchwa_t = 0.0, None
+
+    def _przygotuj_smiech_mowy(self):
+        """Śmiech przy mowie (Neo 14.12 14:26): usta mają się w trakcie mowy bardziej domykać — z gotowego przejścia
+        uśmiech ↔ śmiech, bo pola niosą wszystkie zarysy (dołki przy ustach, policzki, broda). Głośna sylaba → śmiech,
+        dolina między sylabami → uśmiech; oczy zostają ze śmiechu (maska tylko dolnej części twarzy)."""
+        c = self.cfg or {}
+        z = c.get("mowa_przejsciem") or c.get("smiech_mowa")   # 14.12: śmiech, potem zdziwienie (Neo 14:41)
+        self.smiech_mowy = None
+        self._smiech_otw, self._smiech_t = 1.0, None
+        if not z:
+            return
+        y = np.arange(self.Y.start, self.Y.stop, dtype=np.float32)
+        r = np.clip((y - z["maska_od_y"]) / (z["maska_do_y"] - z["maska_od_y"]), 0, 1)
+        pion = (r * r * (3 - 2 * r))[:, None, None]
+        # para: mina → pole „domknięte” (śmiech 13 → uśmiech 3, zdziwienie 5 → spokój 1); stary zapis: pola + zamkniete
+        pary = {int(p): v for p, v in z["pary"].items()} if "pary" in z else {p: z["zamkniete"] for p in z["pola"]}
+        szerzej = {int(p): v for p, v in z.get("szerzej", {}).items()}
+        self.smiech_mowy = {"pola": set(pary), "pary": pary, "szerzej": szerzej,
+                            "maska": (self.Mc["twarz"] * pion).astype(np.float32)}
+
+    def _przesun_zuchwe(self, img, cel_px, t):
+        """Przesunięcie w dół o px, z bezwładnością: dojście do celu ze stałą czasu TAU_ZUCHWY (Lira 14.12: po pauzie broda
+        skakała o 4,3 px w jednej klatce). Próbkowanie dwuliniowe w pionie jak w policzkach."""
+        dt = None if self._zuchwa_t is None else t - self._zuchwa_t
+        self._zuchwa_t = t
+        if dt is None or dt < 0 or dt > 0.5:            # pierwsza klatka albo skok zegara: bez rozpędu
+            self._zuchwa_px = cel_px
+        else:
+            self._zuchwa_px += (cel_px - self._zuchwa_px) * (1 - np.exp(-dt / TAU_ZUCHWY))
+        px = self._zuchwa_px
+        if px < 0.05:
+            return
+        x, y = self.siatka_zuchwy
+        sy = np.clip(y - px * self.pole_zuchwy, 0, img.shape[0] - 1)
+        y0 = sy.astype(np.intp)
+        y1 = np.minimum(y0 + 1, img.shape[0] - 1)
+        dy = (sy - y0)[..., None]
+        xi = x.astype(np.intp)
+        img[self.okno_zuchwy] = img[y0, xi] * (1 - dy) + img[y1, xi] * dy
+
+    def _przesun_policzki(self, img, sila, przejscie):
+        teraz = self.pola_policzkow.get(self.mina, self.bez_ruchu_policzkow)
+        przed = self.pola_policzkow.get(self.poprzednia, self.bez_ruchu_policzkow)
+        pole = teraz if przejscie == 1 else przed * (1 - przejscie) + teraz * przejscie
+        x, y = self.siatka_policzkow
+        sx = np.clip(x - sila * pole[..., 0], 0, img.shape[1] - 1)
+        sy = np.clip(y - sila * pole[..., 1], 0, img.shape[0] - 1)
+        x0, y0 = sx.astype(np.intp), sy.astype(np.intp)
+        x1 = np.minimum(x0 + 1, img.shape[1] - 1)
+        y1 = np.minimum(y0 + 1, img.shape[0] - 1)
+        dx, dy = (sx - x0)[..., None], (sy - y0)[..., None]
+        gora = img[y0, x0] * (1 - dx) + img[y0, x1] * dx
+        dol = img[y1, x0] * (1 - dx) + img[y1, x1] * dx
+        img[self.okno_policzkow] = gora * (1 - dy) + dol * dy
+
     def klatka(self, t, glosnosc):
+        self._t_klatki = t
         if not hasattr(self, "baza"):
             self._przytnij()
+            self._przygotuj_ruch_policzkow()
+            self._przygotuj_zuchwe()
+            self._przygotuj_smiech_mowy()
         P, M = self.Pc, self.Mc
         od_zmiany = t - self.t_zmiany
         k = gladko(od_zmiany / 0.3)
@@ -439,6 +770,7 @@ class Twarz:
             twarz = twarz * (1 - gora_m) + P[self.pole_mrug] * gora_m
         img = P[1] * (1 - M["twarz"]) + twarz * M["twarz"]
         a = float(glosnosc)
+        cel_zuchwy = 0.0
         if a > 0.08:                                       # usta mowy w wąskiej masce, kąciki z miny
             # Poprawka 1 — waga uśmiechu: ile z mieszanki to uśmiech
             w_usmiech = 0.0
@@ -468,15 +800,60 @@ class Twarz:
             if pb:
                 w_bez = (k if self.mina in pb else 0.0) + ((1 - k) if self.poprzednia in pb else 0.0)
                 alfa = alfa * (1 - min(1.0, w_bez))
+            sm = self.smiech_mowy
+            w_sm = 0.0
+            if sm:
+                w_sm = min(1.0, (k if self.mina in sm["pola"] else 0.0) + ((1 - k) if self.poprzednia in sm["pola"] else 0.0))
+                alfa = alfa * (1 - w_sm)                 # w śmiechu nie wklejamy eh/ah — były na nim za wąskie
             img = img * (1 - alfa) + usta * alfa
+            if w_sm > 0.001:
+                # otwarcie z głośności, z bezwładnością jak żuchwa; cisza w środku zdania → uśmiech
+                cel_otw = gladko((a - 0.15) / 0.6)
+                dt = None if self._smiech_t is None else t - self._smiech_t
+                self._smiech_t = t
+                if dt is None or dt < 0 or dt > 0.5:
+                    self._smiech_otw = cel_otw
+                else:
+                    self._smiech_otw += (cel_otw - self._smiech_otw) * (1 - np.exp(-dt / TAU_ZUCHWY))
+                o = self._smiech_otw
+                pole_sm = self.mina if self.mina in sm["pola"] else self.poprzednia
+                dol = P[sm["pary"][pole_sm]] * (1 - o) + P[pole_sm] * o
+                sz = sm["szerzej"].get(pole_sm)
+                if sz:
+                    # Neo 14.12: na najgłośniejszych sylabach zdziwienie otwiera się szerzej, w stronę „ah”
+                    ws = gladko((o - sz["od"]) / (1 - sz["od"])) * sz["waga"]
+                    if ws > 0.001:
+                        dol = dol * (1 - ws) + P[sz["pole"]] * ws
+                m = sm["maska"] * (w_sm * gladko((a - 0.08) / 0.15))
+                img = img * (1 - m) + dol * m
+            if self.pole_zuchwy is not None:
+                # Żuchwa idzie za ustami: to samo otwarcie (po redukcji uśmiechu), to samo wejście co maska ust.
+                # Gesty ustami (języczek, buziak) trzymają usta z pola gestu, więc i brodę zostawiamy.
+                w_bez_z = (min(1.0, w_bez) if pb else 0.0)
+                eh_px, ah_px = self.zuchwa_px
+                cel_zuchwy = (eh_px * (1 - otw) + ah_px * otw) * gladko((a - 0.08) / 0.15) * (1 - w_bez_z)
+                cel_zuchwy *= 1 - w_sm                       # w śmiechu brodę niesie przejście pól, nie przesunięcie
+            if self.pola_policzkow and (self.mina in self.pola_policzkow or self.poprzednia in self.pola_policzkow):
+                # Nawet półuśmiech reaguje na obwiednię mowy, niezależnie od maski wnętrza ust.
+                self._przesun_policzki(img, gladko((a - 0.08) / 0.67), k_eff)
+        if getattr(self, "pole_zuchwy", None) is not None:
+            self._przesun_zuchwe(img, cel_zuchwy, t)
         cel = self._cel_przechylu(t)   # zaduma albo słuchanie: lekki przechył
         self.przechyl += (cel - self.przechyl) * 0.06
-        self.zerk += (self._cel_zerkniecia(t) - self.zerk) * 0.3      # oczy szybciej niż głowa (0,06): najpierw wzrok
-        if self.oczy_W is not None and abs(self.zerk) > 0.05:
+        ox, oy = self._cel_oczu(t)
+        self.zerk += (ox - self.zerk) * 0.3      # oczy szybciej niż głowa (0,06): najpierw wzrok
+        self.zerk_y += (oy - self.zerk_y) * 0.3
+        if self.oczy_W is not None and (abs(self.zerk) > 0.05 or abs(self.zerk_y) > 0.05):
             img = self._zerknij(img)
         kadr = self.baza.copy()
         kadr[self.Y, self.X, :3] = img.clip(0, 255).astype(np.uint8)
+        self.skret += (self._cel_skretu(t) - self.skret) * 0.06          # głowa wolniej niż oczy (0,3): idzie za wzrokiem
         out = Image.fromarray(kadr, "RGBA" if self.alfa is not None else "RGB")
+        if self.skret > 0.025:
+            strona = self._skret_strona if self._cel_skretu(t) == 0 and hasattr(self, "_skret_strona") else self._strona_skretu()
+            if strona in self.skret_D:
+                self._skret_strona = strona            # powrót do przodu tą samą mapą, którą głowa się skręciła
+                out = out.transform(out.size, Image.MESH, self._siatka_skretu(strona, self.skret), resample=Image.BILINEAR)
         pusty = (*self.kolor_tla_pusty, 0) if self.alfa is not None else self.kolor_tla_pusty
         if abs(self.przechyl) > 0.05:
             out = out.rotate(self.przechyl, resample=Image.BILINEAR, center=self.srodek_obrotu, fillcolor=pusty)

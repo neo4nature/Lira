@@ -5,8 +5,7 @@ powiekach (rzęsy i powieki stoją), 0 poza otworem oka. Odtwarzacz przesuwa pik
 Wymaga MediaPipe i OpenCV (np. .venv repo) — odtwarzacz na pulpicie ich nie potrzebuje, czyta tylko wynik.
 
     python3 oczy.py --postac lira --model face_landmarker.task
-Wynik: <katalog_warstw>/oczy_waga.npy (float16). Model: --model albo zmienna TWARZ_FACE_LANDMARKER
-(face_landmarker.task z MediaPipe: https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker).
+Wynik: <katalog_warstw>/oczy_waga.npy (float16). Model: --model albo zmienna TWARZ_FACE_LANDMARKER.
 """
 import argparse, json, os
 from pathlib import Path
@@ -48,7 +47,8 @@ def waga_oczu(img_bgr, model):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--postac", default="soryel")
-    ap.add_argument("--model", default=os.getenv("TWARZ_FACE_LANDMARKER", "face_landmarker.task"))
+    ap.add_argument("--model", default=os.getenv("TWARZ_FACE_LANDMARKER",
+                    "face_landmarker.task"))
     a = ap.parse_args()
     cfg = json.loads((TU / f"postacie/{a.postac}.json").read_text(encoding="utf-8"))
     kat = TU / cfg["katalog_warstw"]

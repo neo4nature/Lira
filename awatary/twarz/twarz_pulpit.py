@@ -178,9 +178,41 @@ class Pulpit(Gtk.Window):
             kat = abs(self.kat_sluchania) * self._strona_rozmowczyni()
             self.twarz.sluchanie_deg = kat
             self.twarz.slucham(start_t + OPOZN_CZYTNIKA, ile)
+            if self.twarz.zycie and self.twarz.zycie.get("reakcje"):
+                try:
+                    if getattr(self, "_cfg_rozmowczyni", None) is None:
+                        self._cfg_rozmowczyni = T.wczytaj_postac(self.rozmowczyni.lower())
+                    n_slow, gesty = T.gesty_rozmowczyni(d.get("tekst") or "", self._cfg_rozmowczyni)
+                    for n, mina in gesty:
+                        r = self.twarz.reaguj(mina, start_t + OPOZN_CZYTNIKA + n / n_slow * ile)
+                        if r:
+                            print(f"[twarz_pulpit] reakcja na {self.rozmowczyni}: jej mina {mina} → moja {r[1]} za "
+                                  f"{r[0] - (time.monotonic() - self.t_start):.1f} s", file=sys.stderr, flush=True)
+                except Exception as exc:
+                    print(f"[twarz_pulpit] reakcje: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             print(f"[twarz_pulpit] słucham {d.get('mowca')}: {ile:.1f} s, przechył {kat:+.0f}°", file=sys.stderr, flush=True)
         except Exception as exc:
             print(f"[twarz_pulpit] słuchanie: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+
+    def _reaguj_na_goscia(self, d):
+        """Gość bez twarzy (JSON, Neo 14.12 15:43): jego emotki z pliku czytnika, w MOJEJ numeracji min, i moja reakcja
+        z tabeli zycie.reakcje_goscie[gość] — przy właściwym fragmencie głosu (proporcjonalnie do słów, jak u mówiącej)."""
+        mapa = ((self.twarz.zycie or {}).get("reakcje_goscie") or {}).get(d.get("mowca") or "")
+        if not mapa:
+            return
+        try:
+            import wave
+            with wave.open(d["plik"], "rb") as w:
+                ile = w.getnframes() / w.getframerate()
+            start_t = float(d["start"]) - time.time() + time.monotonic() - self.t_start + OPOZN_CZYTNIKA
+            n_slow, gesty = T.gesty_rozmowczyni(d.get("tekst") or "", self.postac_cfg or {})
+            for n, mina in gesty:
+                r = self.twarz.reaguj(mina, start_t + n / n_slow * ile, mapa=mapa)
+                if r:
+                    print(f"[twarz_pulpit] reakcja na {d.get('mowca')}: mina {mina} → moja {r[1]} za "
+                          f"{r[0] - (time.monotonic() - self.t_start):.1f} s", file=sys.stderr, flush=True)
+        except Exception as exc:
+            print(f"[twarz_pulpit] reakcje na gościa: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
 
     def sprawdz_teraz(self):
         """Czytnik stołu właśnie gra wpis: jeśli autorką jestem ja, ruszam ustami z TEGO pliku (nic nie syntezuję)."""
@@ -196,6 +228,7 @@ class Pulpit(Gtk.Window):
                 self._slucham(d)
             else:
                 self.twarz.sluchanie_do = -1.0
+                self._reaguj_na_goscia(d)
             print(f"[twarz_pulpit] {time.strftime('%H:%M:%S')} czytnik: mówi {d.get('mowca') or '?'} — {self.kto} milczy",
                   file=sys.stderr, flush=True)
             return True                       # mówi ktoś inny — ta twarz milczy
@@ -244,6 +277,13 @@ class Pulpit(Gtk.Window):
         self.twarz.aktualizuj_powrot(t, self.mowa is not None)
         if self.gesty_w_ciszy:
             self.twarz.aktualizuj_gesty_w_ciszy(t, self.mowa is not None or self.przygotowuje)
+        if self.twarz.zycie and t >= getattr(self, "_strona_t", -1.0):
+            # strona drugiej z zapisanych pozycji okien, co 2 s — także w spoczynku (Neo 15:21: „Soryel spogląda w jedną stronę”:
+            # kierunek brał się z ustawień postaci, a Neo zamienił okna miejscami)
+            self._strona_t = t + 2.0
+            self.twarz.sluchanie_deg = abs(self.kat_sluchania) * self._strona_rozmowczyni()
+        if self.twarz.zycie:                  # oczy, gesty w spoczynku, zaduma przy słuchaniu, reakcje (Neo 14.12)
+            self.twarz.aktualizuj_zycie(t, self.mowa is not None or self.przygotowuje)
         if t >= self.nastepne_mrug:
             self.twarz.mrugnij(t)
             self.nastepne_mrug = t + random.uniform(3.0, 6.0)

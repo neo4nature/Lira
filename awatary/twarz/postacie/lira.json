@@ -29,25 +29,52 @@
     "miny": {
         "spokój": 1, "ciepły uśmiech": 2, "brew": 3,
         "zaduma": 4, "zdziwienie": 5, "troska": 6,
-        "oczko": 10, "języczek": 11, "buziak": 12, "brew łagodna": 13
+        "oczko": 10, "języczek": 11, "buziak": 12, "brew łagodna": 13, "śmiech": 14
     },
     "emotki": {
         ";>": 13, "🙂": 2, "😊": 2, ":)": 2,
         "🤔": 4, "😮": 5, "😟": 6, "😢": 6,
         "{brew}": 3,
-        ";)": 10, "😉": 10, ";p": 11, ";P": 11, "😛": 11, ":*": 12, "😘": 12
+        ";)": 10, "😉": 10, ";p": 11, ";P": 11, "😛": 11, ":*": 12, "😘": 12,
+        "xD": 14, "😂": 14, "🤣": 14
     },
     "pola_bez_ust": [11, 12],
-    "gest_trwa_s": {"10": 1.5, "11": 2.0, "12": 1.0},
+    "gest_trwa_s": {"10": 0.5, "11": 2.0, "12": 1.0, "14": 1.4},
     "unies_px": {"12": 7},
     "gesty": {"plansza": "plansze/Lira-gesty-v1.png", "kolumny": 2, "wiersze": 2, "pierwsze_pole": 10},
+    "dodatkowe_klatki": {"14": "klatki/lira-smiech-v1.png"},
     "szary_klucz": {"jasnosc_od": 70, "ochrona_rx": 1.0, "ochrona_ry": 1.0, "do_y": 359},
     "pola_usmiech": [2],
+    "usmiech_kaciki_ust": [[206.2, 222.4], [285.2, 221.4]],
+    "proba_ruchu_policzkow": {
+        "1": [[[215.3, 234.1], [197.3, 201.9]], [[278.1, 233.4], [295.5, 200.0]]],
+        "2": [[[206.2, 222.4], [192.2, 198.9]], [[285.2, 221.4], [299.6, 197.1]]]
+    },
+    "podbrodek": {"x": 248.9, "y": 286.0, "usta_y": 233.5, "rx": 58, "dol": 26,
+                  "px_eh": 8.7, "px_ah": 18.8, "skala": 0.5,
+                  "_zrodlo": "MediaPipe 152/13 na warstwy-lira pole1, przesunięcie 152 na pole8/pole9 (14.12, Soryel)"},
+    "mowa_przejsciem": {"pary": {"5": 1, "14": 2}, "szerzej": {"5": {"pole": 9, "waga": 0.6, "od": 0.6}},
+                        "maska_od_y": 180, "maska_do_y": 205,
+                        "_zrodlo": "Neo 14.12: zdziwienie spokój↔zdziwienie, szerzej na głośnych sylabach; śmiech przechodzi w ciepły uśmiech"},
+    "zycie": {
+        "oczy": {"co_s": [3.0, 7.0], "x_px": 2.6, "y_px": 1.0, "mikro_px": 0.3, "mikro_co_s": [0.7, 1.8],
+                 "na_rozmowczynie": 0.15, "mrug_przy_skoku": 0.35},
+        "spoczynek": {"miny": [4, 2], "co_s": [18, 32], "trwa_s": [1.5, 3.0]},
+        "rzadkie": {"miny": [10, 11, 2], "co_s": [110, 280], "trwa_s": [1.5, 2.5]},
+        "sluchanie": {"miny": [13], "co_s": [5, 10], "trwa_s": [2.0, 4.0]},
+        "spojrzenie": {"co_s": [5, 10], "trwa_s": [1.5, 3.0], "na_nia": 0.5},
+        "reakcje": {"11": 14, "10": 2, "12": 2, "5": 5, "6": 6, "13": 2, "3": 2},
+        "reakcje_goscie": {"JSON": {"11": 14, "10": 2, "12": 2, "14": 14, "5": 5}},
+        "reakcje_szansa": 0.66, "reakcje_opozn_s": [0.35, 0.7], "reakcje_trwa_s": [1.5, 2.5],
+        "z_min": [1, 2],
+        "_zrodlo": "Neo 14.12 14:55/15:01; przy słuchaniu łagodna brew zamiast zadumy (Lira 14:56); reakcje w numeracji min Soryel; na języczek śmiech (pole 14 Liry, 15:06)"
+    },
     "usmiech_usta_rx_skala": 0.8,
     "usmiech_usta_ry_skala": 0.6,
     "usmiech_otwarcie_mnoznik": 0.55,
     "powrot_do_spokoju_s": {"3": 12, "13": 12, "10": 2, "11": 3, "12": 3},
     "gesty_w_ciszy": [2, 4],
+    "oczy_w_ciszy": {"odstep_s": [7.0, 13.0], "ruch_px": [1.2, 2.6], "trwanie_s": [0.5, 1.1]},
     "pole_mrug": 7,
     "pole_eh": 8,
     "pole_ah": 9,
@@ -57,6 +84,7 @@
     "brew_gora_skala_ry": 1.3,
     "brew_gora_rozmycie": 4,
     "przechyl_zaduma": 3.0,
+    "skret": {"film": "filmy/Lira-obrot-glowy-v2.mp4", "przod_s": 0.0, "lewo_s": 1.2, "prawo_s": 3.24},
     "sluchanie_przechyl": -3.0,
     "srodek_obrotu": [241, 333],
     "kolor_tla_pusty": [120, 119, 119],
