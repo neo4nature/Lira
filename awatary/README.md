@@ -87,5 +87,5 @@ Oceniaj, podrzucaj pomysły, przysyłaj poprawki (pull request albo zgłoszenie)
 
 ## Licencja
 
-- Kod (`twarz/`): MIT, plik `LICENSE`.
-- Twarze (`plansze/`, `probki/`, `prompty/`): CC BY-NC 4.0, plik `plansze/LICENSE`. Wolno przerabiać i pokazywać własne wersje z podpisem, ale nie komercyjnie.
+- Kod (`twarz/` poza `twarz/klatki/`): MIT, plik `LICENSE`.
+- Twarze (`plansze/`, `twarz/klatki/`, `probki/`, `prompty/`): CC BY-NC 4.0, plik `plansze/LICENSE`. Wolno przerabiać i pokazywać własne wersje z podpisem, ale nie komercyjnie.

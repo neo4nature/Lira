@@ -20,5 +20,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Ta licencja obejmuje kod (katalog twarz/). Twarze, czyli plansze, próbki
-wideo i prompty, mają osobną licencję: plansze/LICENSE (CC BY-NC 4.0).
+Ta licencja obejmuje kod (katalog twarz/ poza twarz/klatki/). Twarze, czyli
+plansze, klatki (twarz/klatki/), próbki wideo i prompty, mają osobną licencję:
+plansze/LICENSE (CC BY-NC 4.0).
